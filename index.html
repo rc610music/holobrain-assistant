@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HoloBrain — Assistant + Orbit Concept</title>
+<style>
+  :root {
+    --bg: #07090f;
+    --card: rgba(12, 16, 28, 0.92);
+    --ink: #eef3f8;
+    --muted: #9aa8b8;
+    --ice: #9fd6ff;
+    --line: rgba(159, 214, 255, 0.18);
+    --radius: 14px;
+    font-family: "Outfit", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: radial-gradient(1200px 600px at 50% 0%, #121a2a, var(--bg)); color: var(--ink); min-height: 100vh; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--line); background: rgba(7,9,15,.85); position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 17px; margin: 0; }
+  .badge { font-size: 11px; background: rgba(159,214,255,.15); color: var(--ice); padding: 2px 6px; border-radius: 6px; margin-left: 6px; }
+  main { max-width: 760px; margin: 0 auto; padding: 12px 16px 80px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .seg button { background: transparent; border: 0; color: var(--ink); padding: 8px 12px; cursor: pointer; font-size: 13px; }
+  .seg button.active { background: var(--ice); color: #071018; font-weight: 600; }
+  .toggle { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+  .toggle input { accent-color: var(--ice); }
+  .hint { font-size: 12px; color: var(--muted); margin: 0 0 10px; }
+
+  .orbit {
+    position: relative; height: 380px; border: 1px solid var(--line); border-radius: 16px;
+    background: radial-gradient(circle at 50% 50%, #101828, #07090f);
+    overflow: hidden; margin-bottom: 14px;
+  }
+  .node {
+    position: absolute; width: 16px; height: 16px; border-radius: 50%;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 10px currentColor; transition: all .4s ease;
+  }
+  .label {
+    position: absolute; transform: translate(-50%, -130%);
+    background: rgba(7,9,15,.9); border: 1px solid var(--line); border-radius: 8px;
+    padding: 2px 6px; font-size: 10px; white-space: nowrap; pointer-events: none;
+  }
+
+  .plate { display: flex; flex-direction: column; gap: 8px; }
+  .task { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .task h3 { margin: 0 0 4px; font-size: 14px; }
+  .task .due { font-size: 12px; color: var(--ice); }
+  .empty { color: var(--muted); text-align: center; padding: 24px 0; }
+
+  .assistant {
+    position: fixed; bottom: 0; left: 0; right: 0;
+    background: rgba(7,9,15,.95); border-top: 1px solid var(--line);
+    padding: 10px 16px; display: flex; gap: 8px; align-items: center;
+  }
+  .assistant input { flex: 1; background: #0c1220; border: 1px solid var(--line); color: var(--ink); border-radius: 10px; padding: 10px 12px; font-size: 14px; }
+  .assistant button { background: var(--ice); color: #071018; border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 600; cursor: pointer; }
+  .log { font-size: 12px; color: var(--muted); margin: 6px 0 0; min-height: 18px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>HoloBrain <span class="badge">assistant concept</span></h1>
+</header>
+<main>
+  <p class="hint">Orbit remains the field. Plate shows open tasks. Assistant can add a task or answer “what’s on my plate?”. Clustering is visual only.</p>
+  <div class="controls">
+    <div class="seg" id="mode-seg">
+      <button data-mode="orbit" class="active">Orbit</button>
+      <button data-mode="plate">Plate</button>
+    </div>
+    <label class="toggle"><input type="checkbox" id="cluster" /> Cluster by class</label>
+  </div>
+  <div id="orbit" class="orbit"></div>
+  <div id="plate" class="plate" style="display:none"></div>
+  <div class="log" id="log"></div>
+</main>
+<div class="assistant">
+  <input id="input" placeholder="Hey HoloBrain… (e.g. remind me to reset payroll password by end of today)" />
+  <button id="send">Send</button>
+</div>
+
+<script>
+const notes = [
+  { id: "1", title: "Reset payroll password", text: "Need to reset password and grab latest pay stubs.", classes: ["task"], dueAt: new Date().toISOString().slice(0,10) + "T23:59:00Z", status: "open", createdAt: "2026-12-03T12:00:00Z" },
+  { id: "2", title: "Orbit field idea", text: "Nodes should be able to cluster by class without losing free motion.", classes: ["idea"], createdAt: "2026-12-02T10:00:00Z" },
+  { id: "3", title: "Morning review", text: "Check open tasks and unanswered questions.", classes: ["task"], dueAt: "2026-12-04T08:00:00Z", status: "open", createdAt: "2026-12-01T09:00:00Z" },
+  { id: "4", title: "Design tokens", text: "Ice blue on dark is the current accent.", classes: ["reference"], createdAt: "2026-11-28T14:00:00Z" },
+];
+
+const colors = { task: "#ffb86c", idea: "#9fd6ff", reference: "#a3e635", question: "#f0abfc", decision: "#fde047" };
+
+let mode = "orbit";
+let cluster = false;
+
+function render() {
+  const orbit = document.getElementById("orbit");
+  const plate = document.getElementById("plate");
+  orbit.style.display = mode === "orbit" ? "block" : "none";
+  plate.style.display = mode === "plate" ? "flex" : "none";
+
+  if (mode === "orbit") {
+    orbit.innerHTML = "";
+    const cx = orbit.clientWidth / 2;
+    const cy = orbit.clientHeight / 2;
+    notes.forEach((n, i) => {
+      const angle = (i / notes.length) * Math.PI * 2;
+      let r = 140;
+      if (cluster) {
+        const classIdx = Object.keys(colors).indexOf(n.classes[0] || "idea");
+        r = 70 + (classIdx * 35);
+      }
+      const x = cx + Math.cos(angle) * r;
+      const y = cy + Math.sin(angle) * r;
+      const el = document.createElement("div");
+      el.className = "node";
+      el.style.left = x + "px";
+      el.style.top = y + "px";
+      el.style.background = colors[n.classes[0]] || "#9fd6ff";
+      el.style.color = colors[n.classes[0]] || "#9fd6ff";
+      const lab = document.createElement("div");
+      lab.className = "label";
+      lab.textContent = n.title;
+      el.appendChild(lab);
+      orbit.appendChild(el);
+    });
+  } else {
+    const open = notes.filter(n => n.classes?.includes("task") && n.status === "open")
+      .sort((a,b) => (a.dueAt || "").localeCompare(b.dueAt || ""));
+    plate.innerHTML = open.length
+      ? open.map(n => `<div class="task"><h3>${n.title}</h3><div class="due">${n.dueAt ? new Date(n.dueAt).toLocaleString() : "No due date"}</div></div>`).join("")
+      : `<div class="empty">Nothing due. Plate is clear.</div>`;
+  }
+}
+
+document.getElementById("mode-seg").addEventListener("click", e => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  mode = btn.dataset.mode;
+  document.querySelectorAll("#mode-seg button").forEach(b => b.classList.toggle("active", b === btn));
+  render();
+});
+
+document.getElementById("cluster").addEventListener("change", e => {
+  cluster = e.target.checked;
+  if (mode === "orbit") render();
+});
+
+function respond(text) {
+  const log = document.getElementById("log");
+  const lower = text.toLowerCase();
+  if (lower.includes("plate") || lower.includes("on my plate") || lower.includes("what do i have")) {
+    const open = notes.filter(n => n.classes?.includes("task") && n.status === "open");
+    log.textContent = open.length
+      ? "Open: " + open.map(n => n.title).join(", ")
+      : "Plate is clear.";
+    mode = "plate";
+    document.querySelectorAll("#mode-seg button").forEach(b => b.classList.toggle("active", b.dataset.mode === "plate"));
+    render();
+  } else if (lower.includes("remind me") || lower.includes("don't let me forget") || lower.includes("reset")) {
+    const title = text.replace(/remind me to|don't let me forget to|hey holobrain,?/gi, "").trim() || "New task";
+    notes.push({
+      id: String(Date.now()),
+      title,
+      text: text,
+      classes: ["task"],
+      dueAt: new Date().toISOString().slice(0,10) + "T23:59:00Z",
+      status: "open",
+      createdAt: new Date().toISOString()
+    });
+    log.textContent = "Added task: " + title;
+    render();
+  } else if (lower.includes("password") || lower.includes("payroll")) {
+    const hit = notes.find(n => /password|payroll/i.test(n.title + n.text));
+    log.textContent = hit ? `Found: ${hit.title} — ${hit.text}` : "Nothing matching that.";
+  } else {
+    log.textContent = "Noted. (Try “what’s on my plate?” or “remind me to …”)";
+  }
+}
+
+document.getElementById("send").addEventListener("click", () => {
+  const input = document.getElementById("input");
+  if (input.value.trim()) {
+    respond(input.value.trim());
+    input.value = "";
+  }
+});
+document.getElementById("input").addEventListener("keydown", e => {
+  if (e.key === "Enter") document.getElementById("send").click();
+});
+
+render();
+</script>
+</body>
+</html>
